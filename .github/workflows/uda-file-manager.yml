@@ -40,3 +40,12 @@ jobs:
           export CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           GOOS=android GOARCH=arm64 CGO_ENABLED=1 go build -buildmode=pie -ldflags="-s -w" -o ../uda-manager/libuda.so ./examples/go-sdk-inmemory
           file ../uda-manager/libuda.so
+      - run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UDA-File-Manager
+          if-no-files-found: error
+          path: |
+            uda-manager/UDA-File-Manager.apk
+            uda-manager/SHA256.txt
+            uda-manager/README.md

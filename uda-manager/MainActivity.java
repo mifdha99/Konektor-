@@ -76,21 +76,42 @@ public class MainActivity extends Activity {
             }).show();
         });
     }
-    void connect(File f) throws Exception{
-        session=new FilesAI(f,getFilesDir());
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        TextView t=label("Akses baca dan tulis hanya untuk "+f.getName()+"\n\nKode sesi untuk komputer pribadi\n\n"+session.token+"\n\nJangan kirim kode ke chat. Sesi berhenti saat aplikasi ditinggalkan.",16,Color.WHITE);
-        t.setTypeface(Typeface.MONOSPACE);
-        dialog=new AlertDialog.Builder(this).setTitle("MCP aktif di HP").setView(t).setCancelable(false).setNegativeButton("Putuskan",(d,i)->disconnect()).create();
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();
+    void connect(File f){
+        if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},41);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(20),dp(8),dp(20),dp(8));
+        box.addView(label("Izinkan pengguna tunnel membaca dan mengubah "+f.getName()+" selama 15 menit, termasuk saat pindah aplikasi. Pakai tunnel pribadi. Kunci hanya untuk sesi ini.",15,Color.WHITE));
+        EditText id=new EditText(this);id.setHint("Tunnel ID • tunnel_…");id.setSingleLine();box.addView(id);
+        EditText key=new EditText(this);key.setHint("Runtime API key • Read + Use");key.setSingleLine();key.setInputType(129);key.setSaveEnabled(false);
+        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);box.addView(key);
+        ScrollView scroll=new ScrollView(this);scroll.addView(box);
+        AlertDialog setup=new AlertDialog.Builder(this).setTitle("OpenAI Secure MCP Tunnel").setView(scroll)
+            .setNegativeButton("Batal",null).setPositiveButton("Hubungkan",(d,i)->{
+                String tunnel=id.getText().toString().trim(),secret=key.getText().toString().trim();key.setText("");
+                if(!tunnel.startsWith("tunnel_")||secret.isEmpty()){msg("Isi Tunnel ID dan kunci runtime");return;}
+                TextView t=label("Menghubungkan…",16,Color.WHITE);
+                try{
+                    String exe=getApplicationInfo().nativeLibraryDir+"/libuda.so";
+                    session=new FilesAI(f,getFilesDir(),exe,tunnel,secret,(sender,state,ended)->runOnUiThread(()->{
+                        if(session!=sender)return;
+                        if(ended){disconnect();msg(state);}else t.setText(state);
+                    }));
+                    TunnelService.close=this::disconnect;
+                    startForegroundService(new Intent(this,TunnelService.class));
+                    dialog=new AlertDialog.Builder(this).setTitle("MCP • "+f.getName()).setView(t).setCancelable(false).setNegativeButton("Putuskan",(a,k)->disconnect()).create();
+                    dialog.show();
+                }catch(Exception e){disconnect();msg("Tidak dapat memulai tunnel: "+e.getClass().getSimpleName());}
+            }).create();
+        setup.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);setup.show();
     }
     void disconnect(){
+        TunnelService.close=null;
         if(session!=null){session.stop();session=null;}
+        stopService(new Intent(this,TunnelService.class));
         if(dialog!=null){dialog.dismiss();dialog=null;}
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);refresh();
+        refresh();
     }
-    protected void onStop(){disconnect();super.onStop();}
+    protected void onDestroy(){if(session!=null)disconnect();super.onDestroy();}
     public void onBackPressed(){
         if(busy)return;
         if(dir.equals(root))super.onBackPressed();else{dir=dir.getParentFile();refresh();}

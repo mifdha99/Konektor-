@@ -1,7 +1,4 @@
 package com.uda.filemanager;
-import android.net.LocalServerSocket;
-import android.net.LocalSocket;
-import android.util.AtomicFile;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -54,22 +51,18 @@ final class FilesAI {
         return hash(data);
     }
     final File file,dir;
-    final String token;
-    final LocalServerSocket server;
-    volatile LocalSocket client;
+    final Process process;
     volatile boolean active=true;
-    FilesAI(File f,File backupDir) throws Exception {
+    final long expires=android.os.SystemClock.elapsedRealtime()+900000;
+    interface Events { void report(FilesAI sender,String state,boolean ended); }
+    FilesAI(File f,File backupDir,String exe,String id,String key,Events events) throws Exception {
         read(f);
-        file=f; dir=backupDir;
-        byte[] key=new byte[16];
-        new SecureRandom().nextBytes(key);
-        token=hex(key);
-        server=new LocalServerSocket("uda_file_manager_mcp");
-        new Thread(this::listen).start();
+        file=f;dir=backupDir;
+        process=new ProcessBuilder(exe).redirectError(ProcessBuilder.Redirect.to(new File("/dev/null"))).start();
+        new Thread(()->listen(id,key,events)).start();
     }
     synchronized JSONObject handle(JSONObject q) throws Exception {
-        if(!active || !MessageDigest.isEqual(token.getBytes("UTF-8"),q.getString("token").getBytes("UTF-8")))
-            throw new IOException("Sesi tidak valid");
+        if(!active||android.os.SystemClock.elapsedRealtime()>=expires) throw new IOException("Sesi berakhir");
         String op=q.getString("op");
         JSONObject r=new JSONObject().put("name",file.getName());
         if(op.equals("read")){
@@ -80,29 +73,29 @@ final class FilesAI {
         String revision=update(file,dir,q.getString("revision"),op.equals("restore")?null:q.getString("text"));
         return r.put("revision",revision).put("saved",true);
     }
-    void listen(){
-        while(active){
-            try(LocalSocket c=server.accept()){
-                client=c;
-                if(!active) break;
-                c.setSoTimeout(12000);
-                BufferedInputStream in=new BufferedInputStream(c.getInputStream());
-                ByteArrayOutputStream buf=new ByteArrayOutputStream();
-                int b;
-                while((b=in.read())!=-1 && b!=10){
-                    if(buf.size()>=3200000) throw new IOException();
-                    buf.write(b);
-                }
-                JSONObject r;
-                try {r=handle(new JSONObject(buf.toString("UTF-8")));}
-                catch(Exception e){r=new JSONObject().put("error",String.valueOf(e.getMessage()));}
-                c.getOutputStream().write((r.toString()+"\n").getBytes("UTF-8"));
-            }catch(Exception ignored){}finally{client=null;}
+    void listen(String id,String key,Events events){
+        String end="Tunnel berhenti. Periksa jaringan, Tunnel ID, izin dan kunci runtime.";
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(process.getInputStream(),"UTF-8"));
+            PrintWriter out=new PrintWriter(new OutputStreamWriter(process.getOutputStream(),"UTF-8"),true)){
+            out.println(new JSONObject().put("Tunnel",id).put("Key",key));
+            key=null;
+            String line;
+            while(active&&(line=in.readLine())!=null){
+                JSONObject q=new JSONObject(line);
+                String op=q.getString("op");
+                if(op.equals("ready")){events.report(this,"Tunnel siap • menunggu ChatGPT",false);continue;}
+                try{
+                    out.println(handle(q));
+                    events.report(this,op.equals("read")?"File dibaca melalui MCP":"Perubahan disimpan melalui MCP",false);
+                }catch(Exception e){out.println(new JSONObject().put("error",String.valueOf(e.getMessage())));}
+            }
+        }catch(Exception ignored){}finally{
+            process.destroyForcibly();
+            if(active)events.report(this,android.os.SystemClock.elapsedRealtime()>=expires?"Sesi selesai":end,true);
         }
     }
     synchronized void stop(){
         active=false;
-        try{if(client!=null)client.close();}catch(Exception ignored){}
-        try{server.close();}catch(Exception ignored){}
+        process.destroyForcibly();
     }
 }
