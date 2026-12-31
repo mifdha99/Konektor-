@@ -1,0 +1,35 @@
+name: UDA File Manager APK
+on:
+  push:
+    branches: [uda-file-manager-build]
+    paths: ['uda-manager/**', '.github/workflows/uda-file-manager.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    if: github.event.head_commit.message != 'Prepare build pipeline'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: uda-manager
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Android SDK
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+      - run: python3 -m py_compile server.py && bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UDA-File-Manager
+          if-no-files-found: error
+          path: |
+            uda-manager/UDA-File-Manager.apk
+            uda-manager/SHA256.txt
+            uda-manager/server.py
+            uda-manager/README.md
