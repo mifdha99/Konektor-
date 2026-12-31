@@ -22,13 +22,21 @@ jobs:
           if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           fi
-      - run: python3 -m py_compile server.py && bash build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: UDA-File-Manager
-          if-no-files-found: error
-          path: |
-            uda-manager/UDA-File-Manager.apk
-            uda-manager/SHA256.txt
-            uda-manager/server.py
-            uda-manager/README.md
+          repository: openai/tunnel-client
+          ref: 3d5bdb319bbb148c3fb0490b9a716c171ad14377
+          path: sdk
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache-dependency-path: sdk/go.sum
+      - name: Compile Android MCP
+        run: |
+          cp mobile.go ../sdk/examples/go-sdk-inmemory/main.go
+          cd ../sdk
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          export CC="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 go build -buildmode=pie -ldflags="-s -w" -o ../uda-manager/libuda.so ./examples/go-sdk-inmemory
+          file ../uda-manager/libuda.so
