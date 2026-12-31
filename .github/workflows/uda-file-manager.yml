@@ -8,7 +8,6 @@ permissions:
   contents: read
 jobs:
   apk:
-    if: github.event.head_commit.message != 'Prepare build pipeline'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     defaults:
